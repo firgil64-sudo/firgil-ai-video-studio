@@ -382,11 +382,13 @@ function downloadPrompt() {
 }
 
 
-// GENERATE VIDEO
-function generateVideo() {
+
+// GENERATE VIDEO - PHOTO MOTION STUDIO
+async function generateVideo() {
 
   const photo = document.getElementById("photo").files[0];
   const prompt = document.getElementById("result").value;
+  const status = document.getElementById("videoStatus");
 
   if (!photo) {
     alert("Silakan upload foto terlebih dahulu.");
@@ -398,10 +400,171 @@ function generateVideo() {
     return;
   }
 
-  document.getElementById("videoStatus").textContent =
-    "Foto dan prompt siap. Mesin AI video belum dihubungkan. Hubungkan API video untuk membuat video sebenarnya.";
+  if (!window.MediaRecorder ||
+      !HTMLCanvasElement.prototype.captureStream) {
+    status.textContent =
+      "Browser belum mendukung perekaman video.";
+    return;
+  }
 
+  status.textContent = "Menyiapkan foto dan video...";
+
+  const imageURL = URL.createObjectURL(photo);
+  const img = new Image();
+
+  img.onload = () => {
+
+    const ratio = document.getElementById("ratio").value;
+    const durationValue =
+      document.getElementById("duration").value;
+
+    const seconds = durationValue.includes("10") ? 10 : 5;
+
+    let width = 720;
+    let height = 1280;
+
+    if (ratio.startsWith("16:9")) {
+      width = 1280;
+      height = 720;
+    } else if (ratio.startsWith("1:1")) {
+      width = 1080;
+      height = 1080;
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+
+    const ctx = canvas.getContext("2d");
+
+    const stream = canvas.captureStream(30);
+
+    const mimeTypes = [
+      "video/webm;codecs=vp8",
+      "video/webm"
+    ];
+
+    const mimeType = mimeTypes.find(type =>
+      MediaRecorder.isTypeSupported(type)
+    );
+
+    if (!mimeType) {
+      status.textContent = "Format video tidak didukung.";
+      stream.getTracks().forEach(track => track.stop());
+      URL.revokeObjectURL(imageURL);
+      return;
+    }
+
+    const recorder = new MediaRecorder(stream, {
+      mimeType: mimeType,
+      videoBitsPerSecond: 5000000
+    });
+
+    const chunks = [];
+    let animationFrame;
+
+    recorder.ondataavailable = event => {
+      if (event.data.size > 0) {
+        chunks.push(event.data);
+      }
+    };
+
+    recorder.onstop = () => {
+
+      cancelAnimationFrame(animationFrame);
+
+      stream.getTracks().forEach(track => track.stop());
+
+      const videoBlob = new Blob(chunks, {
+        type: mimeType
+      });
+
+      const videoURL = URL.createObjectURL(videoBlob);
+
+      const link = document.createElement("a");
+      link.href = videoURL;
+      link.download = "FIRGIL_AI_MOTION_VIDEO.webm";
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      status.textContent =
+        "Video berhasil dibuat dan siap diunduh!";
+
+      setTimeout(() => {
+        URL.revokeObjectURL(videoURL);
+      }, 60000);
+
+      URL.revokeObjectURL(imageURL);
+    };
+
+    const startTime = performance.now();
+
+    function animate(now) {
+
+      const progress = Math.min(
+        (now - startTime) / (seconds * 1000),
+        1
+      );
+
+      const zoom = 1 + progress * 0.18;
+
+      const imageRatio = img.width / img.height;
+      const canvasRatio = width / height;
+
+      let drawWidth;
+      let drawHeight;
+
+      if (imageRatio > canvasRatio) {
+        drawHeight = height * zoom;
+        drawWidth = drawHeight * imageRatio;
+      } else {
+        drawWidth = width * zoom;
+        drawHeight = drawWidth / imageRatio;
+      }
+
+      const x = (width - drawWidth) / 2;
+      const y = (height - drawHeight) / 2;
+
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.drawImage(
+        img,
+        x - progress * 15,
+        y,
+        drawWidth,
+        drawHeight
+      );
+
+      if (progress < 1) {
+        animationFrame = requestAnimationFrame(animate);
+      }
+    }
+
+    recorder.start();
+
+    status.textContent = "Membuat cinematic motion video...";
+
+    animationFrame = requestAnimationFrame(animate);
+
+    setTimeout(() => {
+      if (recorder.state === "recording") {
+        recorder.stop();
+      }
+    }, seconds * 1000 + 300);
+
+  };
+
+  img.onerror = () => {
+    status.textContent = "Gagal membaca foto.";
+    URL.revokeObjectURL(imageURL);
+  };
+
+  img.src = imageURL;
 }
+
 
 </script>
 
